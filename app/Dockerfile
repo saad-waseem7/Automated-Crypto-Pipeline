@@ -26,7 +26,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH="/opt/venv/bin:${PATH}" \
     MODEL_DIR=/app/models \
     PORT=5000
-RUN groupadd --system --gid 10001 app \
+# The upstream image also installs packaging tools outside our virtualenv.
+RUN /usr/local/bin/python -m pip uninstall -y setuptools wheel pip \
+    && rm -rf /usr/local/lib/python3.11/ensurepip \
+    && groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --no-create-home \
         --shell /usr/sbin/nologin app
 COPY --from=builder /opt/venv /opt/venv

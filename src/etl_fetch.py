@@ -21,7 +21,7 @@ import os
 import tempfile
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -38,7 +38,9 @@ PAGE_LIMIT = 1000
 MAX_PAGES = 100
 FIRST_DAY = date(2017, 8, 17)  # first BTCUSDT daily candle on Binance
 DAY_MS = 86_400_000
-CSV_FIELDS = ("date", "open", "high", "low", "close", "volume")
+BINANCE_SOURCE = "binance:BTCUSDT"
+UNVERIFIED = "unverified"
+CSV_FIELDS = ("date", "open", "high", "low", "close", "volume", "data_source")
 RETRYABLE_STATUS = {418, 429, 500, 502, 503, 504}
 
 JsonGetter = Callable[[str], Any]
@@ -56,6 +58,7 @@ class Candle:
     low: float
     close: float
     volume: float
+    data_source: str = UNVERIFIED
 
 
 def _utc_ms_now() -> int:
@@ -104,7 +107,10 @@ def parse_kline(row: Sequence[Any], now_ms: int) -> Candle | None:
         raise FetchError(f"malformed kline row: {exc}") from exc
     if open_ms % DAY_MS != 0:
         raise FetchError(f"candle {open_ms} is not aligned to a UTC day")
-    if close_ms >= now_ms:
+    if not open_ms <= close_ms < open_ms + DAY_MS:
+        raise FetchError(f"unexpected daily close time {close_ms} for {open_ms}")
+    # Historical sessions cut short by an exchange halt can close early.
+    if open_ms + DAY_MS > now_ms:
         return None
     return _validate(candle)
 
@@ -122,6 +128,8 @@ def http_get_json(
         try:
             request = Request(url, headers={"User-Agent": "btc-pipeline/1.0"})
             with urlopen(request, timeout=timeout) as response:
+                if response.geturl() != url:
+                    raise FetchError("unexpected redirect from candle endpoint")
                 return json.loads(response.read())
         except HTTPError as exc:
             if exc.code not in RETRYABLE_STATUS:
@@ -182,7 +190,10 @@ def fetch_candles(
     errors: list[str] = []
     for base in bases:
         try:
-            return _fetch_from_base(base, _day_to_ms(start), now, get)
+            rows = _fetch_from_base(base, _day_to_ms(start), now, get)
+            source = BINANCE_SOURCE if base.rstrip("/") in DEFAULT_BASES else UNVERIFIED
+            log.info("fetched %d closed candles from %s (%s)", len(rows), base, source)
+            return [replace(row, data_source=source) for row in rows]
         except FetchError as exc:
             log.warning("fetch from %s failed: %s", base, exc)
             errors.append(f"{base}: {exc}")
@@ -205,6 +216,7 @@ def read_raw(path: Path) -> dict[date, Candle]:
                         low=float(record["low"]),
                         close=float(record["close"]),
                         volume=float(record["volume"]),
+                        data_source=record.get("data_source") or UNVERIFIED,
                     )
                 )
     except (KeyError, ValueError, OSError) as exc:
@@ -223,7 +235,15 @@ def write_raw(path: Path, candles: dict[date, Candle]) -> None:
             for day in sorted(candles):
                 c = candles[day]
                 writer.writerow(
-                    [day.isoformat(), c.open, c.high, c.low, c.close, c.volume]
+                    [
+                        day.isoformat(),
+                        c.open,
+                        c.high,
+                        c.low,
+                        c.close,
+                        c.volume,
+                        c.data_source,
+                    ]
                 )
             handle.flush()
             os.fsync(handle.fileno())
@@ -244,7 +264,19 @@ def run(
     """Bring the raw file up to date. Returns how many candles were added or changed."""
     existing = read_raw(raw_path)
     start = max(existing) + timedelta(days=1) if existing else FIRST_DAY
+    # Rebuild legacy or mixed caches from scratch before trusting an official feed.
+    rebuild = (
+        bool(existing)
+        and all(b.rstrip("/") in DEFAULT_BASES for b in bases)
+        and any(c.data_source != BINANCE_SOURCE for c in existing.values())
+    )
+    if rebuild:
+        start = FIRST_DAY
     fetched = fetch_candles(bases, start, now_ms=now_ms, get=get)
+    if rebuild:
+        if not existing.keys() <= {c.day for c in fetched}:
+            raise FetchError("incomplete official backfill; keeping existing raw data")
+        existing = {}
     changed = {c.day: c for c in fetched if existing.get(c.day) != c}
     if not changed and existing:
         log.info("raw data already up to date (last day %s)", max(existing))

@@ -35,6 +35,7 @@ def test_fetch_features_train_then_serve(
         == 0
     )
     assert features.main(["--raw-path", str(raw), "--out-path", str(processed)]) == 0
+    monkeypatch.setenv("BTC_ALLOW_UNVERIFIED_DATA", "1")
     assert (
         train_forecast.main(
             [
@@ -67,7 +68,7 @@ def test_fetch_features_train_then_serve(
     assert date.fromisoformat(body["base_date"]) < open_candle_day
 
     metrics = client.get("/metrics").get_json()["metrics"]
-    assert metrics["data_source"] == "binance:BTCUSDT"
+    assert metrics["data_source"] == "unverified"
     assert metrics["baseline_naive"]["mape"] > 0
 
     # A second daily run with nothing new must leave the raw data untouched.

@@ -28,7 +28,8 @@ from pathlib import Path
 from typing import Any
 
 from src.artifacts import ArtifactError, prune_versions, write_version
-from src.features import FeatureError, read_closes
+from src.etl_fetch import BINANCE_SOURCE, UNVERIFIED
+from src.features import FeatureError, read_training_data
 from src.forecast_core import (
     HORIZON,
     FloatArray,
@@ -73,13 +74,17 @@ def train(
     eval_origins: int = DEFAULT_EVAL_ORIGINS,
     tolerance: float = DEFAULT_TOLERANCE,
     keep: int = DEFAULT_KEEP,
-    data_source: str = "binance:BTCUSDT",
+    data_source: str = UNVERIFIED,
+    allow_unverified: bool = False,
 ) -> TrainResult:
+    if data_source != BINANCE_SOURCE and not allow_unverified:
+        raise ForecastError("unverified training data; refusing promotion")
     first_origin = closes.size - HORIZON - eval_origins
     if first_origin < 1:
         raise ForecastError("not enough data for the requested evaluation window")
     candidate = fit_ridge(closes[: first_origin + 1])
     metrics = evaluate_holdout(candidate, closes, eval_origins)
+    metrics["data_source"] = data_source
     ok, reason = passes_gate(metrics, tolerance)
     log.info("gate %s: %s", "PASSED" if ok else "FAILED", reason)
     if not ok:
@@ -87,7 +92,6 @@ def train(
 
     metrics.update(
         {
-            "data_source": data_source,
             "evaluated_on": f"last {eval_origins} origins, model fit before window",
             "gate": reason,
             "n_train_closes": int(closes.size),
@@ -110,7 +114,14 @@ def write_report(path: Path, result: TrainResult) -> None:
         "n_closes": result.n_closes,
         "metrics": {
             k: result.metrics[k]
-            for k in ("mae", "rmse", "mape", "baseline_naive", "n_origins")
+            for k in (
+                "mae",
+                "rmse",
+                "mape",
+                "baseline_naive",
+                "n_origins",
+                "data_source",
+            )
         },
         "finished_at": datetime.now(timezone.utc).isoformat(),
     }
@@ -150,7 +161,7 @@ def main(argv: list[str] | None = None) -> int:
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
     try:
-        days, closes = read_closes(args.features_path)
+        days, closes, source = read_training_data(args.features_path)
         result = train(
             days,
             closes,
@@ -158,6 +169,8 @@ def main(argv: list[str] | None = None) -> int:
             eval_origins=args.eval_origins,
             tolerance=args.tolerance,
             keep=args.keep,
+            data_source=source,
+            allow_unverified=env.get("BTC_ALLOW_UNVERIFIED_DATA") == "1",
         )
         write_report(args.report_path, result)
     except (FeatureError, ForecastError, ArtifactError, OSError) as exc:

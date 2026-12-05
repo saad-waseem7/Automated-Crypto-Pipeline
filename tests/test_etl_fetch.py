@@ -53,6 +53,11 @@ class TestParseKline:
         assert candle.close == 105.0
         assert candle.day == date(2023, 11, 15)
 
+    def test_short_exchange_session_waits_for_utc_day_to_end(self) -> None:
+        row = kline(i6=1_700_006_500_000)
+        assert parse_kline(row, row[6] + 1) is None
+        assert parse_kline(row, row[0] + DAY_MS) is not None
+
     def test_open_candle_is_skipped(self) -> None:
         row = kline()
         assert parse_kline(row, int(row[6])) is None
@@ -269,3 +274,17 @@ class TestCli:
             )
         assert code == 2
         assert not (tmp_path / "btc.csv").exists()
+
+
+def test_official_backfill_replaces_legacy_only_after_complete_fetch(
+    tmp_path: Path,
+) -> None:
+    raw = tmp_path / "raw.csv"
+    legacy = "date,open,high,low,close,volume\n2023-11-15,1,2,1,2,10\n"
+    raw.write_text(legacy)
+    with pytest.raises(FetchError, match="incomplete official backfill"):
+        run(raw, get=lambda _: [])
+    assert raw.read_text() == legacy
+    run(raw, now_ms=FAR_FUTURE, get=lambda _: [kline()])
+    candle = read_raw(raw)[date(2023, 11, 15)]
+    assert candle.close == 105.0 and candle.data_source == etl_fetch.BINANCE_SOURCE

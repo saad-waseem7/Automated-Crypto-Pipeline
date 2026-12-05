@@ -19,3 +19,4 @@ logs.txt
 .env.*
 !.env.example
 scratch.txt
+reports/

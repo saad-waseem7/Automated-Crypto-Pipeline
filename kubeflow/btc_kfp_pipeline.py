@@ -74,6 +74,8 @@ def train_model(
 )
 def btc_pipeline() -> None:
     ingest = ingest_data()
+    # No input artifact identifies the latest closed UTC day. Fetch on every run.
+    ingest.set_caching_options(False)
     ingest.set_retry(num_retries=2, backoff_duration="60s", backoff_factor=2.0)
 
     features = build_features(raw_data=ingest.outputs["raw_data"])

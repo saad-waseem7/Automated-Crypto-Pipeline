@@ -83,7 +83,11 @@ jobs:
         run: python kubeflow/btc_kfp_pipeline.py
 
       - name: Committed YAML must match the compiled output
-        run: git diff --exit-code -- kubeflow/btc_kfp_pipeline.yaml
+        run: |
+          # The compiler stamps its own release in this top-level metadata line.
+          # Any executable spec, schema, parameter or image diff still fails.
+          grep -Eq '^sdkVersion: kfp-[0-9]+[.][0-9]+[.][0-9]+$' kubeflow/btc_kfp_pipeline.yaml
+          git diff --exit-code -I '^sdkVersion: kfp-[0-9].*$' -- kubeflow/btc_kfp_pipeline.yaml
 
   airflow-e2e:
     name: Airflow DAG end-to-end

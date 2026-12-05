@@ -108,8 +108,7 @@ root:
         taskInfo:
           name: build-features
       ingest-data:
-        cachingOptions:
-          enableCache: true
+        cachingOptions: {}
         componentRef:
           name: comp-ingest-data
         retryPolicy:

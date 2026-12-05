@@ -43,6 +43,11 @@ exit 0
 
 KUBECTL = """
 if [[ -n "$KUBECTL_FAIL_RE" && "$*" =~ $KUBECTL_FAIL_RE ]]; then exit 1; fi
+case "$*" in
+  *"jsonpath={.spec.replicas}"*) printf '%s' "$STUB_REPLICAS" ;;
+  *"kustomize k8s"*) printf '%s\n' "spec:" "  replicas: 3" "  paused: false" ;;
+  *"apply -f -"*) cat > "$STUB_APPLIED" ;;
+esac
 exit 0
 """
 
@@ -67,6 +72,8 @@ def sandbox(tmp_path: Path) -> dict[str, str]:
         **os.environ,
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "STUB_LOG": str(tmp_path / "calls.log"),
+        "STUB_APPLIED": str(tmp_path / "applied.yaml"),
+        "STUB_REPLICAS": "",
         "ENV_FILE": str(tmp_path / "env"),
         "HOSTS_FILE": str(tmp_path / "hosts"),
         "MISSING_IMAGES": "",
@@ -222,21 +229,30 @@ class TestDeployScript:
         assert result.returncode == 0, result.stderr
         assert not any("create job" in c for c in calls(sandbox))
 
-    def test_rerun_keeps_the_replica_count_the_autoscaler_chose(
+    def test_rerun_applies_the_live_replica_count_back_unchanged(
         self, sandbox: dict[str, str]
     ) -> None:
-        assert run(K8S_UP, env=self.deploy_env(sandbox)).returncode == 0
-        log = calls(sandbox)
-        assert any("kustomize k8s" in c for c in log)
-        assert any(c.endswith("apply -f -") for c in log)
-        assert not any(c.endswith("apply -k k8s") for c in log)
+        env = {**self.deploy_env(sandbox), "STUB_REPLICAS": "5"}
+        assert run(K8S_UP, env=env).returncode == 0
+        applied = Path(env["STUB_APPLIED"]).read_text().splitlines()
+        assert "  replicas: 5" in applied
+        assert "  replicas: 3" not in applied
+        assert not any(c.endswith("apply -k k8s") for c in calls(sandbox))
+
+    def test_rerun_never_omits_replicas_which_would_reset_it_to_one(
+        self, sandbox: dict[str, str]
+    ) -> None:
+        env = {**self.deploy_env(sandbox), "STUB_REPLICAS": "2"}
+        assert run(K8S_UP, env=env).returncode == 0
+        applied = Path(env["STUB_APPLIED"]).read_text().splitlines()
+        assert any(line.startswith("  replicas: ") for line in applied)
 
     def test_first_install_applies_the_manifests_as_committed(
         self, sandbox: dict[str, str]
     ) -> None:
         env = {
             **self.deploy_env(sandbox),
-            "KUBECTL_FAIL_RE": "get deployment btc-forecast -o name",
+            "KUBECTL_FAIL_RE": r"jsonpath=\{\.spec\.replicas\}",
         }
         assert run(K8S_UP, env=env).returncode == 0
         assert any(c.endswith("apply -k k8s") for c in calls(sandbox))

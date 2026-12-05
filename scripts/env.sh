@@ -58,6 +58,8 @@ start_kubernetes() {
     Stopped) minikube start ;;
     *) die "no Minikube cluster yet. One-time setup (downloads images): make k8s-up" ;;
   esac
+  kubectl --request-timeout=5s get --raw=/readyz >/dev/null \
+    || die "Minikube API is unavailable. Check minikube status and minikube logs --problems"
   kubectl -n "$NS" get deployment btc-forecast >/dev/null 2>&1 \
     || die "the btc-forecast deployment is missing. One-time setup: make k8s-up"
   kubectl -n ingress-nginx wait --for=condition=ready pod \

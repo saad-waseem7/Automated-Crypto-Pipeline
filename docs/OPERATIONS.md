@@ -87,11 +87,11 @@ first successful run.
 ```bash
 # offline, synthetic prices (what CI does)
 python -m scripts.fake_binance --port 8765 &
-export BINANCE_BASE_URLS=http://127.0.0.1:8765
+export BINANCE_BASE_URLS=http://127.0.0.1:8765 BTC_ALLOW_UNVERIFIED_DATA=1
 python -m src.etl_fetch && python -m src.features && python -m src.train_forecast
 
 # real data, no API key
-unset BINANCE_BASE_URLS
+unset BINANCE_BASE_URLS BTC_ALLOW_UNVERIFIED_DATA
 python -m src.etl_fetch && python -m src.features && python -m src.train_forecast
 cat data/reports/last_train.json            # promoted or rejected, with the metrics
 ```
@@ -179,3 +179,10 @@ sleep and keep `terminationGracePeriodSeconds` above sleep plus gunicorn's `grac
 | Binance returns HTTP 451 | Region block. The fallback host is tried automatically; if both fail the task fails and Airflow retries. |
 | A gap over 3 days stops preprocessing | By design. The pipeline refuses to invent more than 3 days of prices. |
 | DAG missing in the Airflow UI | The dag-processor needs about 30 seconds. See `docker compose logs airflow`. |
+
+
+### Training data provenance
+
+Raw and feature CSVs carry a `data_source` column. Only the two built-in Binance HTTPS endpoints earn `binance:BTCUSDT`. A custom endpoint, missing column or mixed history produces `unverified`. The trainer exits 2 before promotion unless an offline run explicitly sets `BTC_ALLOW_UNVERIFIED_DATA=1`. That opt-in keeps the unverified label in the report and API metrics. Keep test data and models on separate paths or volumes from production.
+
+On the first fetch using only the official endpoints, an old or mixed raw cache gets a full backfill. A failed or truncated backfill keeps the old file. Run fetch, features and train in order to upgrade. Already published model versions keep their original metadata. Source labels assume trusted write access to the CSVs and model volume.

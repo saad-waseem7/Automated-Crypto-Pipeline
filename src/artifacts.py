@@ -58,7 +58,7 @@ class ModelBundle:
 
     @cached_property
     def window_forecast(self) -> FloatArray:
-        """A loaded version's stored close window is fixed until the bundle is replaced."""
+        """Cache predictions for this version's fixed close window."""
         return self.forecaster.predict(self.recent_closes)
 
 

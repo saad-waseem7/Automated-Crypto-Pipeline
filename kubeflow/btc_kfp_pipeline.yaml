@@ -135,4 +135,4 @@ root:
         taskInfo:
           name: train-model
 schemaVersion: 2.1.0
-sdkVersion: kfp-2.18.0
+sdkVersion: kfp-2.18.2

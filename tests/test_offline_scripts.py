@@ -208,11 +208,38 @@ class TestDeployScript:
     ) -> None:
         env = {
             **self.deploy_env(sandbox),
-            "KUBECTL_FAIL_RE": "test -e /app/models/CURRENT",
+            "KUBECTL_FAIL_RE": "wait --for=condition=Available",
         }
         assert run(K8S_UP, env=env).returncode == 0
         jobs = [c for c in calls(sandbox) if "create job" in c]
         assert len(jobs) == 1 and "--from=cronjob/btc-train" in jobs[0]
+
+    def test_a_refused_exec_is_not_mistaken_for_a_missing_model(
+        self, sandbox: dict[str, str]
+    ) -> None:
+        env = {**self.deploy_env(sandbox), "KUBECTL_FAIL_RE": " exec "}
+        result = run(K8S_UP, env=env)
+        assert result.returncode == 0, result.stderr
+        assert not any("create job" in c for c in calls(sandbox))
+
+    def test_rerun_keeps_the_replica_count_the_autoscaler_chose(
+        self, sandbox: dict[str, str]
+    ) -> None:
+        assert run(K8S_UP, env=self.deploy_env(sandbox)).returncode == 0
+        log = calls(sandbox)
+        assert any("kustomize k8s" in c for c in log)
+        assert any(c.endswith("apply -f -") for c in log)
+        assert not any(c.endswith("apply -k k8s") for c in log)
+
+    def test_first_install_applies_the_manifests_as_committed(
+        self, sandbox: dict[str, str]
+    ) -> None:
+        env = {
+            **self.deploy_env(sandbox),
+            "KUBECTL_FAIL_RE": "get deployment btc-forecast -o name",
+        }
+        assert run(K8S_UP, env=env).returncode == 0
+        assert any(c.endswith("apply -k k8s") for c in calls(sandbox))
 
     def test_installed_addons_are_not_enabled_again(
         self, sandbox: dict[str, str]

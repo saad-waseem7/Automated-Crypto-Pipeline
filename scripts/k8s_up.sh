@@ -41,7 +41,14 @@ if [[ -z "$token" ]]; then
   fresh=1
 fi
 
-kubectl apply -k k8s
+# Once the deployment exists the HPA owns its replica count. Re-applying the
+# committed "replicas: 3" would shrink a scaled-out deployment and kill pods, so
+# that one line is dropped from what gets applied. A first install keeps it.
+if kubectl -n "$NS" get deployment btc-forecast -o name >/dev/null 2>&1; then
+  kubectl kustomize k8s | sed '/^  replicas: 3$/d' | kubectl apply -f -
+else
+  kubectl apply -k k8s
+fi
 # The patch goes through stdin so the token never appears in the process list.
 kubectl -n "$NS" patch secret btc-forecast-secret --type merge --patch-file /dev/stdin \
   <<<"{\"stringData\":{\"RELOAD_TOKEN\":\"${token}\"}}"
@@ -50,12 +57,12 @@ if [[ "$fresh" == "1" ]]; then
   kubectl -n "$NS" rollout restart deployment/btc-forecast
 fi
 
-# A fresh volume has no model, and pods stay unready until one exists. Train once
-# in that case only: on every later run the model is already on the volume, and
-# a needless job would re-download candles and retrain.
-kubectl -n "$NS" wait --for=jsonpath='{.status.phase}'=Running pod \
-  -l app.kubernetes.io/name=btc-forecast --timeout=300s
-if kubectl -n "$NS" exec deployment/btc-forecast -- test -e /app/models/CURRENT; then
+# A fresh volume has no model, and pods stay unready until one exists, so the
+# deployment only becomes Available once a model is loaded. If it does not become
+# Available in time, train once. Every later run finds the model already on the
+# volume, and a needless job would re-download candles and retrain. This does not
+# use kubectl exec, which can be refused by the kubelet and would look like "no model".
+if kubectl -n "$NS" wait --for=condition=Available deployment/btc-forecast --timeout=60s; then
   echo "model already on the volume, skipping the bootstrap training job"
 else
   job="btc-train-bootstrap-$(date +%s)"

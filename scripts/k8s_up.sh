@@ -41,11 +41,14 @@ if [[ -z "$token" ]]; then
   fresh=1
 fi
 
-# Once the deployment exists the HPA owns its replica count. Re-applying the
-# committed "replicas: 3" would shrink a scaled-out deployment and kill pods, so
-# that one line is dropped from what gets applied. A first install keeps it.
-if kubectl -n "$NS" get deployment btc-forecast -o name >/dev/null 2>&1; then
-  kubectl kustomize k8s | sed '/^  replicas: 3$/d' | kubectl apply -f -
+# Once the deployment exists the HPA owns its replica count. Leaving the field
+# out would make kubectl delete it and fall back to 1 replica, and re-applying the
+# committed 3 would shrink a scaled-out deployment, so the live count is applied
+# back unchanged. A first install applies the manifests as committed.
+current="$(kubectl -n "$NS" get deployment btc-forecast \
+  -o jsonpath='{.spec.replicas}' 2>/dev/null || true)"
+if [[ "$current" =~ ^[0-9]+$ ]]; then
+  kubectl kustomize k8s | sed "s/^  replicas: [0-9]*\$/  replicas: ${current}/" | kubectl apply -f -
 else
   kubectl apply -k k8s
 fi

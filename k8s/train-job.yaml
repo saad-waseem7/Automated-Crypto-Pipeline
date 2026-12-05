@@ -8,6 +8,7 @@ metadata:
   namespace: btc-forecast
 spec:
   schedule: "15 0 * * *"
+  timeZone: Etc/UTC
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 3600
   successfulJobsHistoryLimit: 3

@@ -141,6 +141,7 @@ def test_volumes_reference_the_pvc_and_api_mounts_it_read_only() -> None:
 
 def test_cronjob_runs_the_three_stages_and_never_overlaps() -> None:
     cron = one("CronJob")["spec"]
+    assert cron["timeZone"] == "Etc/UTC"
     assert cron["concurrencyPolicy"] == "Forbid"
     script = cron["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]["args"][0]
     stages = [

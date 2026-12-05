@@ -124,7 +124,9 @@ class TestPredict:
         response = client.post("/predict", json={"history_end_date": "2026-06-01"})
         assert response.status_code == 400
 
-    @pytest.mark.parametrize("bad_date", ["2026-13-01", "tomorrow", 20260601, ""])
+    @pytest.mark.parametrize(
+        "bad_date", ["2026-13-01", "tomorrow", 20260601, "", "9999-12-31"]
+    )
     def test_bad_end_date(
         self, client: FlaskClient, history: list[float], bad_date: Any
     ) -> None:

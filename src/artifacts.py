@@ -22,6 +22,7 @@ import shutil
 import tempfile
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
@@ -54,6 +55,11 @@ class ModelBundle:
     recent_closes: FloatArray
     forecaster: RidgeForecaster
     metrics: dict[str, Any]
+
+    @cached_property
+    def window_forecast(self) -> FloatArray:
+        """A loaded version's stored close window is fixed until the bundle is replaced."""
+        return self.forecaster.predict(self.recent_closes)
 
 
 def validate_version(version: str) -> str:

@@ -153,7 +153,11 @@ def create_app(
                 )
 
         try:
-            prices = bundle.forecaster.predict(closes)
+            prices = (
+                bundle.window_forecast
+                if req.history is None
+                else bundle.forecaster.predict(closes)
+            )
         except ForecastError as exc:
             if source == "request":
                 raise ApiError(400, "invalid_history", str(exc)) from exc

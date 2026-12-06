@@ -6,6 +6,11 @@
 # Stages: builder -> base -> seed (dev/CI only) -> runtime (default, last).
 
 FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34 AS python-base
+# Debian security updates can precede the next official Python image rebuild.
+RUN apt-get update -o APT::Update::Error-Mode=any \
+    && apt-get install -y --only-upgrade --no-install-recommends \
+        libssl3t64 openssl openssl-provider-legacy \
+    && rm -rf /var/lib/apt/lists/*
 
 # ---- builder: resolve and install dependencies into a relocatable venv ----
 FROM python-base AS builder

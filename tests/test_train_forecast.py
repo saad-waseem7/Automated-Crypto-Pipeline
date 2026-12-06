@@ -49,20 +49,24 @@ class TestTrain:
         self, tmp_path: Path, series_data: tuple[list[date], np.ndarray]
     ) -> None:
         days, closes = series_data
-        result = train(days, closes, tmp_path / "models", tolerance=0.5)
+        result = train(
+            days, closes, tmp_path / "models", allow_unverified=True, tolerance=0.5
+        )
         assert result.promoted and result.version is not None
         assert read_current(tmp_path / "models") == result.version
         bundle = load_bundle(tmp_path / "models", result.version)
         assert bundle.last_date == days[-1]
         np.testing.assert_allclose(bundle.recent_closes, closes[-31:])
-        assert bundle.metrics["data_source"] == "binance:BTCUSDT"
+        assert bundle.metrics["data_source"] == "unverified"
         assert "gate" in bundle.metrics and bundle.metrics["n_train_closes"] == 900
 
     def test_rejection_publishes_nothing(
         self, tmp_path: Path, series_data: tuple[list[date], np.ndarray]
     ) -> None:
         days, closes = series_data
-        result = train(days, closes, tmp_path / "models", tolerance=-0.99)
+        result = train(
+            days, closes, tmp_path / "models", allow_unverified=True, tolerance=-0.99
+        )
         assert not result.promoted and result.version is None
         assert read_current(tmp_path / "models") is None
         assert not (tmp_path / "models" / "versions").exists()
@@ -73,7 +77,10 @@ class TestTrain:
         days, closes = series_data
         models = tmp_path / "models"
         names = [
-            train(days, closes, models, tolerance=0.5, keep=2).version for _ in range(4)
+            train(
+                days, closes, models, allow_unverified=True, tolerance=0.5, keep=2
+            ).version
+            for _ in range(4)
         ]
         remaining = sorted(p.name for p in (models / "versions").iterdir())
         assert remaining == sorted(names)[-2:]
@@ -84,7 +91,13 @@ class TestTrain:
     ) -> None:
         days, closes = series_data
         with pytest.raises(ForecastError):
-            train(days[:100], closes[:100], tmp_path, eval_origins=60)
+            train(
+                days[:100],
+                closes[:100],
+                tmp_path,
+                allow_unverified=True,
+                eval_origins=60,
+            )
 
 
 class TestReportAndCli:
@@ -92,7 +105,9 @@ class TestReportAndCli:
         self, tmp_path: Path, series_data: tuple[list[date], np.ndarray]
     ) -> None:
         days, closes = series_data
-        result = train(days, closes, tmp_path / "m", tolerance=0.5)
+        result = train(
+            days, closes, tmp_path / "m", allow_unverified=True, tolerance=0.5
+        )
         write_report(tmp_path / "r" / "last.json", result)
         report = json.loads((tmp_path / "r" / "last.json").read_text())
         assert report["status"] == "promoted"
@@ -104,6 +119,7 @@ class TestReportAndCli:
             "mape",
             "baseline_naive",
             "n_origins",
+            "data_source",
         }
 
     def test_cli_success_and_rejection_both_exit_zero(
@@ -111,6 +127,7 @@ class TestReportAndCli:
         tmp_path: Path,
         series_data: tuple[list[date], np.ndarray],
         capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         days, closes = series_data
         features = tmp_path / "features.csv"
@@ -123,6 +140,9 @@ class TestReportAndCli:
             "--report-path",
             str(tmp_path / "report.json"),
         ]
+        assert main(base) == 2
+        assert not (tmp_path / "models" / "CURRENT").exists()
+        monkeypatch.setenv("BTC_ALLOW_UNVERIFIED_DATA", "1")
         assert main([*base, "--tolerance", "0.5"]) == 0
         assert "promoted" in capsys.readouterr().out
         assert (

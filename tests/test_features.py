@@ -147,3 +147,18 @@ class TestPipeline:
         assert (
             main(["--raw-path", str(tmp_path / "no.csv"), "--out-path", str(out)]) == 2
         )
+
+
+def test_single_unverified_row_marks_entire_feature_file(tmp_path: Path) -> None:
+    from src.etl_fetch import BINANCE_SOURCE, UNVERIFIED
+    from src.features import read_training_data
+
+    raw, processed = tmp_path / "raw.csv", tmp_path / "features.csv"
+    candles = {d: Candle(d, 1, 2, 1, 2, 10, BINANCE_SOURCE) for d in days(3)}
+    write_raw(raw, candles)
+    run(raw, processed)
+    assert read_training_data(processed)[2] == BINANCE_SOURCE
+    candles[D0] = Candle(D0, 1, 2, 1, 2, 10)
+    write_raw(raw, candles)
+    run(raw, processed)
+    assert read_training_data(processed)[2] == UNVERIFIED

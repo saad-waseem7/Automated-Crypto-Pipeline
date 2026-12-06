@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
-from src.etl_fetch import FetchError, read_raw
+from src.etl_fetch import BINANCE_SOURCE, UNVERIFIED, FetchError, read_raw
 from src.forecast_core import HORIZON, FloatArray
 
 log = logging.getLogger("features")
@@ -40,6 +40,7 @@ FEATURE_FIELDS = (
     "ma_30",
     "vol_30",
     *[f"y_h{h}" for h in range(1, HORIZON + 1)],
+    "data_source",
 )
 
 
@@ -127,7 +128,12 @@ def _fmt(value: float) -> str:
     return "" if math.isnan(value) else repr(float(value))
 
 
-def write_features(path: Path, series: Series, features: dict[str, FloatArray]) -> None:
+def write_features(
+    path: Path,
+    series: Series,
+    features: dict[str, FloatArray],
+    data_source: str = UNVERIFIED,
+) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".features-", suffix=".csv", dir=path.parent)
     try:
@@ -137,7 +143,8 @@ def write_features(path: Path, series: Series, features: dict[str, FloatArray]) 
             for i, day in enumerate(series.days):
                 row = [day.isoformat(), repr(float(series.close[i]))]
                 row.append(repr(float(series.volume[i])))
-                row.extend(_fmt(features[name][i]) for name in FEATURE_FIELDS[3:])
+                row.extend(_fmt(features[name][i]) for name in FEATURE_FIELDS[3:-1])
+                row.append(data_source)
                 writer.writerow(row)
             handle.flush()
             os.fsync(handle.fileno())
@@ -148,15 +155,18 @@ def write_features(path: Path, series: Series, features: dict[str, FloatArray]) 
         raise
 
 
-def read_closes(path: Path) -> tuple[list[date], FloatArray]:
+def read_training_data(path: Path) -> tuple[list[date], FloatArray, str]:
     """Load dates and closes from a features file, verifying there are no gaps."""
     days: list[date] = []
     closes: list[float] = []
+    source = BINANCE_SOURCE
     try:
         with open(path, newline="", encoding="utf-8") as handle:
             for record in csv.DictReader(handle):
                 days.append(date.fromisoformat(record["date"]))
                 closes.append(float(record["close"]))
+                if record.get("data_source") != BINANCE_SOURCE:
+                    source = UNVERIFIED
     except (KeyError, ValueError, OSError) as exc:
         raise FeatureError(f"cannot read features file {path}: {exc}") from exc
     if not days:
@@ -164,7 +174,12 @@ def read_closes(path: Path) -> tuple[list[date], FloatArray]:
     for earlier, later in zip(days, days[1:]):
         if (later - earlier).days != 1:
             raise FeatureError(f"features file has a gap between {earlier} and {later}")
-    return days, np.array(closes)
+    return days, np.array(closes), source
+
+
+def read_closes(path: Path) -> tuple[list[date], FloatArray]:
+    days, closes, _ = read_training_data(path)
+    return days, closes
 
 
 def run(raw_path: Path, out_path: Path) -> Series:
@@ -175,7 +190,9 @@ def run(raw_path: Path, out_path: Path) -> Series:
     close = np.array([candles[d].close for d in days])
     volume = np.array([candles[d].volume for d in days])
     series = fill_gaps(days, close, volume)
-    write_features(out_path, series, compute_features(series.close))
+    verified = all(c.data_source == BINANCE_SOURCE for c in candles.values())
+    source = BINANCE_SOURCE if verified else UNVERIFIED
+    write_features(out_path, series, compute_features(series.close), source)
     log.info(
         "wrote %d rows (%d gap days forward-filled), last day %s",
         len(series.days),

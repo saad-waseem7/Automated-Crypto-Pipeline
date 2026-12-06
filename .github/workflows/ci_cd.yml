@@ -121,7 +121,7 @@ jobs:
       - name: Run the DAG in a real Airflow
         run: |
           docker run --rm --network host \
-            -e BINANCE_BASE_URLS=http://127.0.0.1:8765 \
+            -e BTC_ALLOW_UNVERIFIED_DATA=1 -e BINANCE_BASE_URLS=http://127.0.0.1:8765 \
             -e MODEL_DIR=/models -e BTC_DATA_DIR=/data \
             -e API_RELOAD_URL=http://127.0.0.1:5000/reload -e RELOAD_TOKEN="$TOKEN" \
             -e AIRFLOW__CORE__LOAD_EXAMPLES=false \
@@ -135,7 +135,7 @@ jobs:
           test -s "$RUNNER_TEMP/models/CURRENT"
           grep -q '"status": "promoted"' "$RUNNER_TEMP/data/reports/last_train.json"
           scripts/check_api.sh http://127.0.0.1:5000
-          curl -fs localhost:5000/metrics | python -c "import json,sys; m=json.load(sys.stdin)['metrics']; assert m['data_source']=='binance:BTCUSDT', m"
+          curl -fs localhost:5000/metrics | python -c "import json,sys; m=json.load(sys.stdin)['metrics']; assert m['data_source']=='unverified', m"
 
       - name: Diagnostics on failure
         if: failure()
@@ -198,6 +198,7 @@ jobs:
           cp -r k8s k8s-ci
           sed -i 's|newTag: .*|newName: btc-forecast-api\n    newTag: ci|' k8s-ci/kustomization.yaml
           sed -i "s|BINANCE_BASE_URLS: .*|BINANCE_BASE_URLS: \"http://${GATEWAY}:8765\"|" k8s-ci/configmap-secret.yaml
+          sed -i '/BINANCE_BASE_URLS:/a\  BTC_ALLOW_UNVERIFIED_DATA: "1"' k8s-ci/configmap-secret.yaml
           cat k8s-ci/kustomization.yaml
 
       - name: Deploy

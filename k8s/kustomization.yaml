@@ -13,4 +13,4 @@ resources:
   - train-job.yaml
 images:
   - name: ghcr.io/saad-waseem7/automated-crypto-pipeline
-    newTag: 738dfccea6b27fa1922932a211df1f3e7e357a95
+    newTag: 48a37e32dd6c0fd035f335720191fa47008e0761

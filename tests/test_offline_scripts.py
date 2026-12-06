@@ -151,6 +151,13 @@ class TestStart:
         assert result.returncode == 1 and "make k8s-up" in result.stderr
         assert not any(c.startswith("minikube start") for c in calls(sandbox))
 
+    def test_running_host_with_unavailable_apiserver(
+        self, sandbox: dict[str, str]
+    ) -> None:
+        sandbox["KUBECTL_FAIL_RE"] = "get --raw=/readyz"
+        result = run(ENV_SH, "start", env=sandbox)
+        assert result.returncode == 1 and "Minikube API is unavailable" in result.stderr
+
     def test_missing_deployment_points_to_the_one_time_setup(
         self, sandbox: dict[str, str]
     ) -> None:

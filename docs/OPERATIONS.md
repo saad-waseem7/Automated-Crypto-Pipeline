@@ -97,7 +97,7 @@ cat data/reports/last_train.json            # promoted or rejected, with the met
 ```
 
 Kubeflow spec: `pip install -r requirements/kfp.txt && python kubeflow/btc_kfp_pipeline.py`
-recompiles `kubeflow/btc_kfp_pipeline.yaml`. CI fails if the committed file is stale.
+recompiles `kubeflow/btc_kfp_pipeline.yaml`. CI checks the compiled spec for drift and permits a change to the compiler version stamp alone. Ingest fetches on every run so the latest closed candle can enter the pipeline.
 
 ## Kubernetes
 
@@ -161,7 +161,9 @@ sleep and keep `terminationGracePeriodSeconds` above sleep plus gunicorn's `grac
 | Kubeflow spec | recompiles the pipeline and fails on drift |
 | Airflow DAG end to end | real `airflow dags test` with a fake Binance server and a live API |
 | Kubernetes end to end | kind cluster: unready without a model, in-cluster training, predict through the ingress, pod deletion, HPA metrics |
-| Build, smoke test, publish | image build, container smoke test, push to GHCR on `main` only |
+| Build, smoke test, publish | container smoke test, Grype scan, push the scanned image to GHCR on `main` only |
+
+Grype blocks publication for fixable High or Critical findings in the runtime image. The job also fails if the scanner or its database is unavailable. The API and Airflow Dockerfiles pin their upstream image digests. CI actions use commit SHAs. Build-time Python package installers are removed from the API runtime.
 
 ## Troubleshooting
 

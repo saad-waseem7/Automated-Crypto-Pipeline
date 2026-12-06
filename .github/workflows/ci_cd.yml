@@ -25,9 +25,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -65,9 +67,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -79,7 +83,11 @@ jobs:
         run: python kubeflow/btc_kfp_pipeline.py
 
       - name: Committed YAML must match the compiled output
-        run: git diff --exit-code -- kubeflow/btc_kfp_pipeline.yaml
+        run: |
+          # The compiler stamps its own release in this top-level metadata line.
+          # Any executable spec, schema, parameter or image diff still fails.
+          grep -Eq '^sdkVersion: kfp-[0-9]+[.][0-9]+[.][0-9]+$' kubeflow/btc_kfp_pipeline.yaml
+          git diff --exit-code -I '^sdkVersion: kfp-[0-9].*$' -- kubeflow/btc_kfp_pipeline.yaml
 
   airflow-e2e:
     name: Airflow DAG end-to-end
@@ -89,9 +97,11 @@ jobs:
     env:
       TOKEN: ci-token-0123456789
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -152,9 +162,11 @@ jobs:
     env:
       NS: btc-forecast
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -166,7 +178,7 @@ jobs:
         run: docker build -f app/Dockerfile --target runtime -t btc-forecast-api:ci .
 
       - name: Create the kind cluster
-        uses: helm/kind-action@v1
+        uses: helm/kind-action@ef37e7f390d99f746eb8b610417061a60e82a6cc # v1
         with:
           cluster_name: btc
           config: .github/kind-config.yaml
@@ -273,13 +285,15 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       - name: Image metadata (tags and labels)
         id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
         with:
           images: ${{ env.IMAGE }}
           tags: |
@@ -287,7 +301,7 @@ jobs:
             type=raw,value=latest,enable={{is_default_branch}}
 
       - name: Build runtime image (local, for the smoke test)
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: app/Dockerfile
@@ -295,11 +309,12 @@ jobs:
           load: true
           push: false
           tags: btc-forecast-api:ci
+          labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=runtime
           cache-to: type=gha,scope=runtime,mode=max
 
       - name: Build seed image (local, for the smoke test)
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: app/Dockerfile
@@ -312,9 +327,18 @@ jobs:
       - name: Container smoke test
         run: scripts/smoke_test.sh btc-forecast-api:ci btc-forecast-seed:ci
 
+      - name: Scan the runtime image for fixable high and critical vulnerabilities
+        uses: anchore/scan-action@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2 # v7
+        with:
+          image: btc-forecast-api:ci
+          grype-version: v0.122.1
+          severity-cutoff: high
+          only-fixed: true
+          output-format: table
+
       - name: Log in to GHCR
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -322,12 +346,10 @@ jobs:
 
       - name: Push image (commit SHA and latest)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: app/Dockerfile
-          target: runtime
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=runtime
+        env:
+          PUBLISH_TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          while IFS= read -r tag; do
+            docker tag btc-forecast-api:ci "$tag"
+            docker push "$tag"
+          done <<< "$PUBLISH_TAGS"

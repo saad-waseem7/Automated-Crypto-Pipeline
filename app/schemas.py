@@ -54,6 +54,9 @@ def parse_predict_request(payload: Any, max_history: int) -> PredictRequest:
     history = _parse_history(payload.get("history"), max_history, problems)
     end_date = _parse_end_date(payload.get("history_end_date"), history, problems)
 
+    if end_date is not None and (date.max - end_date).days < days:
+        problems.append("forecast extends beyond the supported date range")
+
     if problems:
         raise ValidationError(problems)
     return PredictRequest(

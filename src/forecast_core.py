@@ -158,7 +158,7 @@ def evaluate_holdout(
     model_rows = []
     naive_rows = []
     for t in range(first_origin, first_origin + n_origins):
-        history = arr[: t + 1]
+        history = arr[t + 1 - model.min_history : t + 1]
         actual_rows.append(arr[t + 1 : t + 1 + model.horizon])
         model_rows.append(model.predict(history))
         naive_rows.append(np.full(model.horizon, history[-1]))

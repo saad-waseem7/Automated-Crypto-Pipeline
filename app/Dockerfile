@@ -5,10 +5,15 @@
 #
 # Stages: builder -> base -> seed (dev/CI only) -> runtime (default, last).
 
-ARG PYTHON_VERSION=3.11
+FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34 AS python-base
+# Debian security updates can precede the next official Python image rebuild.
+RUN apt-get update -o APT::Update::Error-Mode=any \
+    && apt-get install -y --only-upgrade --no-install-recommends \
+        libssl3t64 openssl openssl-provider-legacy \
+    && rm -rf /var/lib/apt/lists/*
 
 # ---- builder: resolve and install dependencies into a relocatable venv ----
-FROM python:${PYTHON_VERSION}-slim AS builder
+FROM python-base AS builder
 ENV PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN python -m venv /opt/venv
@@ -20,13 +25,16 @@ RUN pip install -r /tmp/requirements.txt \
     && pip uninstall -y pip setuptools
 
 # ---- base: shared runtime foundation, no pip, no compilers ----
-FROM python:${PYTHON_VERSION}-slim AS base
+FROM python-base AS base
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:${PATH}" \
     MODEL_DIR=/app/models \
     PORT=5000
-RUN groupadd --system --gid 10001 app \
+# The upstream image also installs packaging tools outside our virtualenv.
+RUN /usr/local/bin/python -m pip uninstall -y setuptools wheel pip \
+    && rm -rf /usr/local/lib/python3.11/ensurepip \
+    && groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --no-create-home \
         --shell /usr/sbin/nologin app
 COPY --from=builder /opt/venv /opt/venv

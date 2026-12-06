@@ -75,12 +75,13 @@ def reload_api() -> str:
         log.warning("RELOAD_TOKEN not set, relying on API polling for the new model")
         return "polling"
 
-    request = urllib.request.Request(
-        url, method="POST", headers={"Authorization": f"Bearer {token}"}
-    )
+    request = urllib.request.Request(url, method="POST")
+    request.add_unredirected_header("Authorization", f"Bearer {token}")
     try:
         with urllib.request.urlopen(request, timeout=10) as response:
             answer = json.loads(response.read())
+            if not isinstance(answer, dict):
+                raise ValueError("reload response must be a JSON object")
     except (urllib.error.URLError, TimeoutError, ValueError) as exc:
         log.warning("reload call failed (%s), relying on API polling", exc)
         return "polling"

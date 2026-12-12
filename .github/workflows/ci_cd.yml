@@ -328,7 +328,7 @@ jobs:
         run: scripts/smoke_test.sh btc-forecast-api:ci btc-forecast-seed:ci
 
       - name: Scan the runtime image for fixable high and critical vulnerabilities
-        uses: anchore/scan-action@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2 # v7
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           image: btc-forecast-api:ci
           grype-version: v0.122.1

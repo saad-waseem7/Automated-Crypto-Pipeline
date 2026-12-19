@@ -7,7 +7,7 @@
 # hundreds of dependencies and installing ours beside them invites conflicts.
 # The venv uses the same requirements file as the API image, so training and
 # serving run identical library versions.
-FROM apache/airflow:3.4.0-python3.11@sha256:be92e15d57c5be726fc39a91cd09cce8f7488483b67979e0fb74c1a2c7cfb4e2
+FROM apache/airflow:3.4.1-python3.11@sha256:63b669918abcfc0588dbf7c90328d049919094faa58b268881552aef331a8a5b
 
 COPY --chown=airflow:0 app/requirements.txt /tmp/requirements.txt
 RUN python -m venv /opt/airflow/train-venv \
